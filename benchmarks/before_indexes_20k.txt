@@ -1,0 +1,218 @@
+BEGIN
+                                 set_config                                 
+----------------------------------------------------------------------------
+ {"sub" : "3162bfbe-2b80-4bb2-95e7-b195a4cc7317", "role" : "authenticated"}
+(1 row)
+
+SET
+ warmup_rows 
+-------------
+          50
+(1 row)
+
+== Q1: client A, first page (industry, country, size filters) ==
+                                                                              QUERY PLAN                                                                              
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=872.50..872.62 rows=50 width=128) (actual time=4.481..4.492 rows=50 loops=1)
+   Buffers: shared hit=475
+   ->  Sort  (cost=872.50..873.20 rows=280 width=128) (actual time=4.480..4.486 rows=50 loops=1)
+         Sort Key: c.name, c.id
+         Sort Method: top-N heapsort  Memory: 36kB
+         Buffers: shared hit=475
+         ->  Nested Loop Anti Join  (cost=4.17..863.20 rows=280 width=128) (actual time=0.042..4.226 rows=265 loops=1)
+               Join Filter: (l.company_id = c.id)
+               Buffers: shared hit=475
+               ->  Seq Scan on companies c  (cost=0.00..823.00 rows=280 width=128) (actual time=0.031..4.140 rows=265 loops=1)
+                     Filter: ((industry = ANY ('{saas,fintech}'::text[])) AND (country = ANY ('{US,GB}'::text[])) AND (size_bucket = ANY ('{11-50,51-200}'::text[])))
+                     Rows Removed by Filter: 19735
+                     Buffers: shared hit=473
+               ->  Materialize  (cost=4.17..36.00 rows=1 width=16) (actual time=0.000..0.000 rows=0 loops=265)
+                     Buffers: shared hit=2
+                     ->  Bitmap Heap Scan on client_leads l  (cost=4.17..35.99 rows=1 width=16) (actual time=0.009..0.012 rows=0 loops=1)
+                           Recheck Cond: (client_id = 'c0000000-0000-0000-0000-00000000000a'::uuid)
+                           Filter: (ANY (client_id = (hashed SubPlan 6).col1))
+                           Buffers: shared hit=2
+                           ->  Bitmap Index Scan on client_leads_client_company_key  (cost=0.00..4.17 rows=3 width=0) (actual time=0.004..0.004 rows=0 loops=1)
+                                 Index Cond: (client_id = 'c0000000-0000-0000-0000-00000000000a'::uuid)
+                                 Buffers: shared hit=2
+                           SubPlan 6
+                             ->  Result  (cost=4.27..13.73 rows=6 width=16) (never executed)
+                                   One-Time Filter: ((InitPlan 5).col1 = (InitPlan 4).col1)
+                                   InitPlan 4
+                                     ->  Result  (cost=0.00..0.03 rows=1 width=16) (never executed)
+                                   InitPlan 5
+                                     ->  Result  (cost=0.00..0.03 rows=1 width=16) (never executed)
+                                   ->  Bitmap Heap Scan on client_members m  (cost=4.27..13.73 rows=6 width=16) (never executed)
+                                         Recheck Cond: (user_id = (InitPlan 4).col1)
+                                         ->  Bitmap Index Scan on client_members_pkey  (cost=0.00..4.20 rows=6 width=0) (never executed)
+                                               Index Cond: (user_id = (InitPlan 4).col1)
+ Planning:
+   Buffers: shared hit=2
+ Planning Time: 0.361 ms
+ Execution Time: 4.604 ms
+(37 rows)
+
+== Q2: client A, second page (keyset cursor) ==
+                                                                                                                              QUERY PLAN                                                                                                                               
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=969.94..970.07 rows=50 width=128) (actual time=9.093..9.108 rows=50 loops=1)
+   Buffers: shared hit=475
+   ->  Sort  (cost=969.94..970.51 rows=227 width=128) (actual time=9.091..9.101 rows=50 loops=1)
+         Sort Key: c.name, c.id
+         Sort Method: top-N heapsort  Memory: 37kB
+         Buffers: shared hit=475
+         ->  Nested Loop Anti Join  (cost=4.17..962.40 rows=227 width=128) (actual time=0.080..7.601 rows=215 loops=1)
+               Join Filter: (l.company_id = c.id)
+               Buffers: shared hit=475
+               ->  Seq Scan on companies c  (cost=0.00..923.00 rows=227 width=128) (actual time=0.062..7.414 rows=215 loops=1)
+                     Filter: ((industry = ANY ('{saas,fintech}'::text[])) AND (country = ANY ('{US,GB}'::text[])) AND (size_bucket = ANY ('{11-50,51-200}'::text[])) AND (ROW(name, id) > ROW('Core Systems Co'::text, 'fc142fcb-a165-43a4-bfbd-835f40a89599'::uuid)))
+                     Rows Removed by Filter: 19785
+                     Buffers: shared hit=473
+               ->  Materialize  (cost=4.17..36.00 rows=1 width=16) (actual time=0.000..0.000 rows=0 loops=215)
+                     Buffers: shared hit=2
+                     ->  Bitmap Heap Scan on client_leads l  (cost=4.17..35.99 rows=1 width=16) (actual time=0.010..0.014 rows=0 loops=1)
+                           Recheck Cond: (client_id = 'c0000000-0000-0000-0000-00000000000a'::uuid)
+                           Filter: (ANY (client_id = (hashed SubPlan 6).col1))
+                           Buffers: shared hit=2
+                           ->  Bitmap Index Scan on client_leads_client_company_key  (cost=0.00..4.17 rows=3 width=0) (actual time=0.005..0.006 rows=0 loops=1)
+                                 Index Cond: (client_id = 'c0000000-0000-0000-0000-00000000000a'::uuid)
+                                 Buffers: shared hit=2
+                           SubPlan 6
+                             ->  Result  (cost=4.27..13.73 rows=6 width=16) (never executed)
+                                   One-Time Filter: ((InitPlan 5).col1 = (InitPlan 4).col1)
+                                   InitPlan 4
+                                     ->  Result  (cost=0.00..0.03 rows=1 width=16) (never executed)
+                                   InitPlan 5
+                                     ->  Result  (cost=0.00..0.03 rows=1 width=16) (never executed)
+                                   ->  Bitmap Heap Scan on client_members m  (cost=4.27..13.73 rows=6 width=16) (never executed)
+                                         Recheck Cond: (user_id = (InitPlan 4).col1)
+                                         ->  Bitmap Index Scan on client_members_pkey  (cost=0.00..4.20 rows=6 width=0) (never executed)
+                                               Index Cond: (user_id = (InitPlan 4).col1)
+ Planning:
+   Buffers: shared hit=2
+ Planning Time: 2.050 ms
+ Execution Time: 9.990 ms
+(37 rows)
+
+== End-to-end: match_leads for client A, 5 calls ==
+Timing is on.
+ count 
+-------
+    50
+(1 row)
+
+Time: 8.222 ms
+ count 
+-------
+    50
+(1 row)
+
+Time: 6.061 ms
+ count 
+-------
+    50
+(1 row)
+
+Time: 7.050 ms
+ count 
+-------
+    50
+(1 row)
+
+Time: 5.228 ms
+ count 
+-------
+    50
+(1 row)
+
+Time: 5.417 ms
+Timing is off.
+ROLLBACK
+BEGIN
+                                 set_config                                 
+----------------------------------------------------------------------------
+ {"sub" : "874fd683-cda1-4e30-a84a-b256fdb30702", "role" : "authenticated"}
+(1 row)
+
+SET
+ warmup_rows 
+-------------
+           5
+(1 row)
+
+== Q3: client B, first page with keyword full-text match ==
+                                                                                                    QUERY PLAN                                                                                                    
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=884.20..884.22 rows=7 width=128) (actual time=3.985..3.991 rows=5 loops=1)
+   Buffers: shared hit=475
+   ->  Sort  (cost=884.20..884.22 rows=7 width=128) (actual time=3.983..3.988 rows=5 loops=1)
+         Sort Key: c.name, c.id
+         Sort Method: quicksort  Memory: 25kB
+         Buffers: shared hit=475
+         ->  Nested Loop Anti Join  (cost=4.17..884.10 rows=7 width=128) (actual time=1.096..3.840 rows=5 loops=1)
+               Join Filter: (l.company_id = c.id)
+               Buffers: shared hit=475
+               ->  Seq Scan on companies c  (cost=0.00..848.00 rows=7 width=128) (actual time=1.044..3.771 rows=5 loops=1)
+                     Filter: ((industry = ANY ('{healthcare}'::text[])) AND (country = ANY ('{DE,PL}'::text[])) AND (size_bucket = ANY ('{201-1000,1000+}'::text[])) AND (search_vector @@ '''cloud'''::tsquery))
+                     Rows Removed by Filter: 19995
+                     Buffers: shared hit=473
+               ->  Materialize  (cost=4.17..36.00 rows=1 width=16) (actual time=0.010..0.011 rows=0 loops=5)
+                     Buffers: shared hit=2
+                     ->  Bitmap Heap Scan on client_leads l  (cost=4.17..35.99 rows=1 width=16) (actual time=0.020..0.023 rows=0 loops=1)
+                           Recheck Cond: (client_id = 'c0000000-0000-0000-0000-00000000000b'::uuid)
+                           Filter: (ANY (client_id = (hashed SubPlan 6).col1))
+                           Buffers: shared hit=2
+                           ->  Bitmap Index Scan on client_leads_client_company_key  (cost=0.00..4.17 rows=3 width=0) (actual time=0.009..0.009 rows=0 loops=1)
+                                 Index Cond: (client_id = 'c0000000-0000-0000-0000-00000000000b'::uuid)
+                                 Buffers: shared hit=2
+                           SubPlan 6
+                             ->  Result  (cost=4.27..13.73 rows=6 width=16) (never executed)
+                                   One-Time Filter: ((InitPlan 5).col1 = (InitPlan 4).col1)
+                                   InitPlan 4
+                                     ->  Result  (cost=0.00..0.03 rows=1 width=16) (never executed)
+                                   InitPlan 5
+                                     ->  Result  (cost=0.00..0.03 rows=1 width=16) (never executed)
+                                   ->  Bitmap Heap Scan on client_members m  (cost=4.27..13.73 rows=6 width=16) (never executed)
+                                         Recheck Cond: (user_id = (InitPlan 4).col1)
+                                         ->  Bitmap Index Scan on client_members_pkey  (cost=0.00..4.20 rows=6 width=0) (never executed)
+                                               Index Cond: (user_id = (InitPlan 4).col1)
+ Planning:
+   Buffers: shared hit=2
+ Planning Time: 0.371 ms
+ Execution Time: 4.125 ms
+(37 rows)
+
+== End-to-end: match_leads for client B, 5 calls ==
+Timing is on.
+ count 
+-------
+     5
+(1 row)
+
+Time: 4.792 ms
+ count 
+-------
+     5
+(1 row)
+
+Time: 4.390 ms
+ count 
+-------
+     5
+(1 row)
+
+Time: 4.628 ms
+ count 
+-------
+     5
+(1 row)
+
+Time: 4.671 ms
+ count 
+-------
+     5
+(1 row)
+
+Time: 4.436 ms
+Timing is off.
+ROLLBACK
