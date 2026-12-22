@@ -1,0 +1,33 @@
+# n8n and the mock enrichment API, run on the home server.
+# Both services listen only on the server's loopback interface:
+# - the n8n webhook path is published by Tailscale Funnel;
+# - the n8n editor is opened through an SSH tunnel (see README).
+
+services:
+  n8n:
+    image: n8nio/n8n
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5678:5678"
+    environment:
+      GENERIC_TIMEZONE: Europe/Kyiv
+      TZ: Europe/Kyiv
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?set N8N_ENCRYPTION_KEY in .env}
+      N8N_WEBHOOK_URL: ${N8N_WEBHOOK_URL:?set N8N_WEBHOOK_URL in .env}
+      N8N_PROXY_HOPS: "1"
+    volumes:
+      - n8n_data:/home/node/.n8n
+    depends_on:
+      - mock-api
+
+  mock-api:
+    build: ./mock-api
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      MOCK_API_KEY: ${MOCK_API_KEY:?set MOCK_API_KEY in .env}
+
+volumes:
+  n8n_data:
