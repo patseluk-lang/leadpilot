@@ -5,6 +5,9 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
+-- Isolate the test from generated or demo data; rollback restores it.
+truncate public.clients, public.companies cascade;
+
 select plan(11);
 
 -- Fixtures (as postgres)
