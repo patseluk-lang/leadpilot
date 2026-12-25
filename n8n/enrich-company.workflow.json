@@ -1,0 +1,177 @@
+{
+  "name": "Enrich company",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "enrich-company",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 300],
+      "webhookId": "6f1d2c9e-5b7a-4f3e-9c21-8a4d0e7b3f10",
+      "credentials": {
+        "httpHeaderAuth": { "name": "LeadPilot webhook secret" }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select * from public.claim_enrichment_task($1::uuid)",
+        "options": {
+          "queryReplacement": "={{ [ $('Webhook').first().json.body.record.id ] }}"
+        }
+      },
+      "name": "Claim task",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [240, 300],
+      "credentials": {
+        "postgres": { "name": "LeadPilot DB (n8n_worker)" }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://mock-api:8000/v1/enrich",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ domain: $json.domain }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 10000
+        }
+      },
+      "name": "Call enrichment API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 300],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": { "name": "Mock enrichment API key" }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const res = $input.first().json;\nconst task = $('Claim task').first().json;\nconst code = res.statusCode;\nlet out;\n\nif (code === 200) {\n  const body = res.body || {};\n  const valid = typeof body.description === 'string'\n    && Array.isArray(body.contacts)\n    && body.contacts.every(c => c && typeof c.full_name === 'string');\n  out = valid\n    ? { action: 'complete', description: body.description, contacts: body.contacts }\n    : { action: 'permanent', error: 'invalid_response' };\n} else if (code === 429) {\n  const retryAfter = parseInt((res.headers || {})['retry-after'], 10);\n  out = {\n    action: 'retry',\n    error: 'HTTP 429',\n    retry_after: Number.isInteger(retryAfter) && retryAfter >= 0 ? retryAfter : -1\n  };\n} else if (typeof code === 'number' && code >= 400 && code < 500) {\n  out = { action: 'permanent', error: `HTTP ${code}` };\n} else if (typeof code === 'number') {\n  out = { action: 'retry', error: `HTTP ${code}`, retry_after: -1 };\n} else {\n  const err = res.error;\n  const message = typeof err === 'string' ? err : (err && err.message) || 'request_failed';\n  out = { action: 'retry', error: message, retry_after: -1 };\n}\n\nreturn [{ json: { task_id: task.task_id, ...out } }];"
+      },
+      "name": "Classify response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 3,
+        "output": "={{ { complete: 0, retry: 1, permanent: 2 }[$json.action] }}"
+      },
+      "name": "Route",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [960, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select public.complete_enrichment_task($1::uuid, $2, $3::jsonb) as stored",
+        "options": {
+          "queryReplacement": "={{ [ $json.task_id, $json.description, JSON.stringify($json.contacts) ] }}"
+        }
+      },
+      "name": "Complete",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1200, 100],
+      "credentials": {
+        "postgres": { "name": "LeadPilot DB (n8n_worker)" }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select * from public.fail_enrichment_task($1::uuid, $2, false, nullif($3::integer, -1)) where status = 'pending'",
+        "options": {
+          "queryReplacement": "={{ [ $json.task_id, $json.error, $json.retry_after ] }}"
+        }
+      },
+      "name": "Fail and retry",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1200, 300],
+      "credentials": {
+        "postgres": { "name": "LeadPilot DB (n8n_worker)" }
+      }
+    },
+    {
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": "={{ $json.retry_in_seconds }}",
+        "unit": "seconds"
+      },
+      "name": "Wait",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1440, 300],
+      "webhookId": "0b7e4a2d-3c9f-4e61-8d15-2f6a9c4e7b81"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select * from public.fail_enrichment_task($1::uuid, $2, true)",
+        "options": {
+          "queryReplacement": "={{ [ $json.task_id, $json.error ] }}"
+        }
+      },
+      "name": "Fail permanently",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1200, 500],
+      "credentials": {
+        "postgres": { "name": "LeadPilot DB (n8n_worker)" }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [[{ "node": "Claim task", "type": "main", "index": 0 }]]
+    },
+    "Claim task": {
+      "main": [[{ "node": "Call enrichment API", "type": "main", "index": 0 }]]
+    },
+    "Call enrichment API": {
+      "main": [[{ "node": "Classify response", "type": "main", "index": 0 }]]
+    },
+    "Classify response": {
+      "main": [[{ "node": "Route", "type": "main", "index": 0 }]]
+    },
+    "Route": {
+      "main": [
+        [{ "node": "Complete", "type": "main", "index": 0 }],
+        [{ "node": "Fail and retry", "type": "main", "index": 0 }],
+        [{ "node": "Fail permanently", "type": "main", "index": 0 }]
+      ]
+    },
+    "Fail and retry": {
+      "main": [[{ "node": "Wait", "type": "main", "index": 0 }]]
+    },
+    "Wait": {
+      "main": [[{ "node": "Claim task", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}
