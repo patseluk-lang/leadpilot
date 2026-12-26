@@ -243,7 +243,7 @@ Adding the same company twice fails with a unique violation (23505). Adding a le
 
 A task is claimed with `FOR UPDATE SKIP LOCKED` and only while it is `pending` and due, so concurrent or repeated deliveries do not call the API twice.
 
-The mock API switches modes on request, which makes every row above reproducible. On the server:
+The mock API switches modes on request, which makes success, 429, 500 and 422 reproducible. On the server:
 
 ```
 curl -X PUT localhost:8000/_mock/mode -H "X-API-Key: $MOCK_API_KEY" -H "Content-Type: application/json" -d '{"mode":"rate_limit_429","times":1,"retry_after":7}'
